@@ -93,6 +93,9 @@ mam = MAM(
 )
 ```
 
+> ⚠️ **Premissa de Janela de Atribuição (Lookback Window):**
+> O Formato 1 agrupa todas as sessões de um usuário em uma única jornada cronológica contínua, sem aplicar janelas automáticas de lookback (ex.: 30 ou 90 dias) ou tempos limites de inatividade (*inactivity timeout*). Caso não seja feito um filtro prévio, interações ocorridas meses ou anos antes receberão crédito em modelos como First Click, Linear e Position Based. **Certifique-se de que a base de entrada já esteja devidamente recortada na janela temporal desejada antes da ingestão.**
+
 ### 2. Formato 2: Jornadas Lineares por Linha (`format_type="journey"`)
 Cada linha representa uma jornada completa de um usuário, com os canais e tempos encadeados por um separador (ex: `" > "`).
 ```python
