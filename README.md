@@ -36,7 +36,8 @@ Para contribuir com o projeto, clone o repositório e instale em modo de desenvo
 git clone https://github.com/DP6/Marketing-Attribution-Models.git
 cd Marketing-Attribution-Models
 
-# Certifique-se de ativar o seu ambiente virtual
+# Crie e ative um ambiente virtual
+python -m venv .venv
 source .venv/bin/activate
 
 # Instale o pacote e suas dependências
@@ -235,7 +236,9 @@ Você também pode instanciar a `JAToolbox` de forma avulsa. Ela aceita DataFram
 ```python
 from mam import JAToolbox
 
-# Inicializando com um DataFrame que já possui listas de canais
+# DataFrame que já possui listas de canais (ex.: os dados unificados de uma instância do MAM)
+df_unificado = mam.unified_df
+
 jatoolbox = JAToolbox(df=df_unificado, channels_col="channels")
 ```
 
@@ -246,11 +249,11 @@ from mam import JAToolbox
 
 # Inicializando e pré-processando dados brutos do Formato 2 (journey) de forma transparente
 jatoolbox = JAToolbox(
-    df=df_bruto,
+    df=df,
     format_type="journey",
-    channels_col="jornada_original",
-    journey_with_conv_colname="conversao_original",
-    time_till_conv_colname="tempo_para_conversao"
+    channels_col="journey",
+    journey_with_conv_colname="conversion",
+    time_till_conv_colname="time_till_end"
 )
 ```
 
@@ -382,18 +385,11 @@ mam.generate_report(
 
 ## 🧪 Testes de Validação e Estabilidade
 
-A biblioteca é exaustivamente testada por meio de testes unitários integrados e de um validador de migração ponta a ponta.
+A biblioteca é exaustivamente testada por meio de testes unitários integrados.
 
 ### Executando Testes Unitários:
 ```bash
 pytest
-```
-
-### Executando a Validação Matemática e de Regressão:
-O script `validate_migration.py` executa o código legado de forma assíncrona ao lado da Nova MAM em um dataset sintético de grande escala, provando a estrita paridade matemática das heurísticas e calculando o ganho de velocidade (speedup):
-
-```bash
-python examples/validate_migration.py
 ```
 
 ---
