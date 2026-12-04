@@ -13,8 +13,6 @@ Thank you for your help making Marketing Attribution Models better! Every contri
 
 Marketing Attribution Models has a lot of features and maintaining documentation takes time. If anything is unclear, or could be explained better, we appreciate the time you spend correcting or clarifying it.
 
-There is a link in the bottom of each website page to quickly edit it.
-
 ## Issues
 
 Before submitting the issue:
@@ -65,12 +63,6 @@ Please include as much details as possible - the more information, the better.
 ### <a name="installation"></a>Installation and dependency issues
 
 [Create an issue](https://github.com/DP6/Marketing-Attribution-Models/issues/new?template=bug_report.md) to report problems that happen during Marketing Attribution Models installation or when Marketing Attribution Models is missing some dependency.
-
-Before submitting the issue, please try the following:
-
-- use the latest stable Node.js and `npm`
-- try using `yarn` instead of `npm` - the issue can be related to https://github.com/npm/npm/issues/19877
-- remove `node_modules` and `package-lock.json` and run `npm install` again
 
 Before pushing:
 
