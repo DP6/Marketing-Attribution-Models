@@ -97,6 +97,8 @@ mam = MAM(
 > ⚠️ **Premissa de Janela de Atribuição (Lookback Window):**
 > O Formato 1 agrupa todas as sessões de um usuário em uma única jornada cronológica contínua, sem aplicar janelas automáticas de lookback (ex.: 30 ou 90 dias) ou tempos limites de inatividade (*inactivity timeout*). Caso não seja feito um filtro prévio, interações ocorridas meses ou anos antes receberão crédito em modelos como First Click, Linear e Position Based. **Certifique-se de que a base de entrada já esteja devidamente recortada na janela temporal desejada antes da ingestão.**
 
+> **Interpretação de `time_till_conv`:** no formato de sessões, cada valor é a diferença, em horas, entre o ponto de contato e a última interação da jornada. Para jornadas sem conversão (`has_conversion=False`), ele representa o tempo até essa última interação, não um tempo até conversão nem uma medição de abandono. Mesmo nas jornadas com conversão, só corresponde ao tempo até ela se a conversão for a última interação. Para calcular métricas de conversão, filtre `has_conversion` e garanta essa condição nos dados. No formato de jornadas, os tempos vêm da coluna informada pelo usuário. Jornadas agrupadas não fornecem tempos individuais.
+
 ### 2. Formato 2: Jornadas Lineares por Linha (`format_type="journey"`)
 Cada linha representa uma jornada completa de um usuário, com os canais e tempos encadeados por um separador (ex: `" > "`).
 ```python
