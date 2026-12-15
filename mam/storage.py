@@ -167,6 +167,7 @@ def save_mam(
             "create_journey_id_based_on_conversion": bool(
                 mam.create_journey_id_based_on_conversion
             ),
+            "elapsed_time": bool(mam.elapsed_time),
         },
         "models": model_entries,
         "files": {name: {"rows": df.height} for name, df in members.items()},
@@ -247,6 +248,7 @@ def load_mam(path: str) -> "MAM":
             inp["path_separator"],
             inp["conversion_value_column"],
             inp["create_journey_id_based_on_conversion"],
+            inp.get("elapsed_time", False),
         )
 
         attribution = _read_member(zf, ATTRIBUTION)

@@ -1,6 +1,7 @@
 import polars as pl
 import pytest
 from mam.preprocessing import MAMPipeline
+from mam.validation import InputValidationError
 
 
 def test_small_format_1_df(small_format_1_df):
@@ -216,6 +217,51 @@ def test_pipeline_format_2_preprocessing(small_format_2_df):
     assert list(user_1_row["time_till_conv"][0]) == [2.0, 1.0, 0.0]
     assert user_1_row["has_conversion"][0] is True
     assert user_1_row["weight"][0] == 1
+
+
+def test_pipeline_converts_elapsed_time_to_time_till_conversion():
+    df = pl.DataFrame(
+        {
+            "journey_id": ["j1"],
+            "journey": ["A > B > C"],
+            "elapsed": ["0.0 > 36.0 > 72.0"],
+            "has_conversion": [True],
+        }
+    )
+
+    unified_df = MAMPipeline.preprocess(
+        df=df,
+        format_type="journey",
+        channels_colname="journey",
+        journey_with_conv_colname="has_conversion",
+        time_till_conv_colname="elapsed",
+        elapsed_time=True,
+    )
+
+    assert list(unified_df["time_till_conv"][0]) == [72.0, 36.0, 0.0]
+
+
+def test_elapsed_time_must_increase_across_journey():
+    df = pl.DataFrame(
+        {
+            "journey_id": ["j1"],
+            "journey": ["A > B > C"],
+            "elapsed": ["72.0 > 36.0 > 0.0"],
+            "has_conversion": [True],
+        }
+    )
+
+    with pytest.raises(InputValidationError) as raised:
+        MAMPipeline.preprocess(
+            df=df,
+            format_type="journey",
+            channels_colname="journey",
+            journey_with_conv_colname="has_conversion",
+            time_till_conv_colname="elapsed",
+            elapsed_time=True,
+        )
+
+    assert raised.value.problems[0].check == "decreasing_elapsed_times"
 
 
 def test_pipeline_format_3_preprocessing(small_format_3_df):

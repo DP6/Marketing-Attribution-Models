@@ -44,6 +44,7 @@ class InputSpec:
     conversion_value_col: Optional[str] = None
     split_on_conversion: bool = False
     path_separator: str = " > "
+    elapsed_time: bool = False
 
     @property
     def is_session(self) -> bool:
@@ -108,6 +109,7 @@ def build_spec(
     path_separator: str = " > ",
     conversion_value_colname: Optional[str] = None,
     columns: Optional[Sequence[str]] = None,
+    elapsed_time: bool = False,
 ) -> InputSpec:
     """Resolves the column names of a format."""
     # In format 2 the time column is optional: without time_till_conv_colname MAM uses
@@ -120,6 +122,7 @@ def build_spec(
         has_conv_col=journey_with_conv_colname,
         conversion_value_col=conversion_value_colname,
         path_separator=path_separator,
+        elapsed_time=elapsed_time,
     )
     if resolved == "session":
         return InputSpec(
@@ -379,7 +382,11 @@ def _read_paths(
 
 
 def _read_times(
-    df: pl.DataFrame, col: str, separator: str, tokens: Optional[pl.Series]
+    df: pl.DataFrame,
+    col: str,
+    separator: str,
+    tokens: Optional[pl.Series],
+    elapsed_time: bool = False,
 ) -> List[Problem]:
     series = df.get_column(col)
     if series.dtype != pl.String:
@@ -427,21 +434,35 @@ def _read_times(
             .then(pl.col("number"))
             .alias("finite"),
         )
-        .with_columns((pl.col("finite").diff().over("row") > 0).alias("increasing"))
+        .with_columns(
+            (pl.col("finite").diff().over("row") > 0).alias("increasing"),
+            (pl.col("finite").diff().over("row") < 0).alias("decreasing"),
+        )
         .group_by("row", maintain_order=True)
         .agg(
-            pl.col("text", "infinite", "negative", "increasing").fill_null(False).any()
+            pl.col(
+                "text", "infinite", "negative", "increasing", "decreasing"
+            ).fill_null(False).any()
+        )
+    )
+    direction_check = (
+        (
+            "decreasing_elapsed_times",
+            "decreasing",
+            "values that go down: elapsed times must rise across the journey, on",
+        )
+        if elapsed_time
+        else (
+            "increasing_times",
+            "increasing",
+            "values that go up: they must fall to the end of the journey, on",
         )
     )
     for check, column, text in (
         ("invalid_time_value", "text", "values that aren't numbers on"),
         ("invalid_time_value", "infinite", "NaN or infinite values on"),
         ("negative_time", "negative", "negative values on"),
-        (
-            "increasing_times",
-            "increasing",
-            "values that go up: they must fall to the end of the journey, on",
-        ),
+        direction_check,
     ):
         problems += _rows_problem(
             check, values.get_column(column), f"Times '{col}' have {text}"
@@ -599,7 +620,11 @@ def _format_problems(
             problems += _journey_id_problems(df, spec.user_id_col)
         if spec.time_col in df.columns:
             problems += _read_times(
-                df, spec.time_col, spec.path_separator, parsed.tokens
+                df,
+                spec.time_col,
+                spec.path_separator,
+                parsed.tokens,
+                spec.elapsed_time,
             )
     elif spec.occurrences_col in df.columns:
         problems += _read_occurrences(df, spec.occurrences_col)

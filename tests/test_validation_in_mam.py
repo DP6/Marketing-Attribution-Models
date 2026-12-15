@@ -59,6 +59,30 @@ def total_credit(result):
     )
 
 
+def test_elapsed_time_is_supported_by_mam_and_quality_check():
+    df = pl.DataFrame(
+        {
+            "journey_id": ["j1"],
+            "path": ["A > B > C"],
+            "elapsed": ["0.0 > 36.0 > 72.0"],
+            "converted": [True],
+        }
+    )
+    args = {
+        "format_type": "journey",
+        "channels_colname": "path",
+        "journey_with_conv_colname": "converted",
+        "time_till_conv_colname": "elapsed",
+        "elapsed_time": True,
+    }
+
+    report = check_data_quality(df, **args)
+    mam = MAM(df, **args)
+
+    assert report.ok
+    assert list(mam.unified_df["time_till_conv"][0]) == [72.0, 36.0, 0.0]
+
+
 ERROR_CASES = [
     case for case in CASES if case.where == "errors" and case.name != "missing column"
 ]
