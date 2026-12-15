@@ -470,6 +470,28 @@ def _read_times(
     return problems
 
 
+def _conversion_end_time_problems(
+    df: pl.DataFrame, spec: InputSpec, conversion_flags: Optional[pl.Series]
+) -> List[Problem]:
+    if spec.time_col is None or conversion_flags is None:
+        return []
+
+    times = split_path(pl.col(spec.time_col), spec.path_separator).list.eval(
+        pl.element().cast(pl.Float64, strict=False)
+    )
+    if spec.elapsed_time:
+        times = times.list.eval(pl.element().max() - pl.element())
+    final_times = df.select(times.list.last()).to_series()
+    nonzero_conversion_ends = (
+        conversion_flags.fill_null(False) & (final_times != 0).fill_null(False)
+    )
+    return _rows_problem(
+        "conversion_time_not_zero",
+        nonzero_conversion_ends,
+        f"Times '{spec.time_col}' must end at 0 for converting journeys on",
+    )
+
+
 def _read_occurrences(df: pl.DataFrame, col: str) -> List[Problem]:
     series = df.get_column(col)
     if not series.dtype.is_numeric():
@@ -568,6 +590,8 @@ def parse_columns(df: pl.DataFrame, spec: InputSpec) -> ParsedColumns:
         errors += problems
 
     errors += _format_problems(df, spec, parsed)
+    if spec.format_type == "journey" and not errors:
+        errors += _conversion_end_time_problems(df, spec, parsed.flag)
 
     if spec.format_type != "journey":
         errors += _duplicate_row_problems(df)
