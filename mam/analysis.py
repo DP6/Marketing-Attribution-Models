@@ -23,6 +23,9 @@ class JAToolbox:
         occurrences_colname: Optional[str] = None,
         create_journey_id_based_on_conversion: bool = False,
         path_separator: str = " > ",
+        journey_split_strategy: Optional[str] = None,
+        lookback_window_hours: Optional[float] = None,
+        truncate_post_conversion: bool = True,
     ):
         """
         Inicializa a Journey Analysis Toolbox (JAToolbox).
@@ -100,6 +103,9 @@ class JAToolbox:
                 occurrences_colname=occurrences_colname,
                 create_journey_id_based_on_conversion=create_journey_id_based_on_conversion,
                 path_separator=path_separator,
+                journey_split_strategy=journey_split_strategy,
+                lookback_window_hours=lookback_window_hours,
+                truncate_post_conversion=truncate_post_conversion,
             )
             # Reconfigura as colunas padrão do formato unificado interno resultante do pipeline
             self.channels_col = "channels"

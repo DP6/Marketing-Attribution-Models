@@ -94,8 +94,18 @@ mam = MAM(
 )
 ```
 
+#### Estratégias de Segmentação de Jornada (`journey_split_strategy`)
+No formato de sessões, você pode escolher como as interações de um mesmo usuário são agrupadas em jornadas através do parâmetro `journey_split_strategy`:
+
+1. **`journey_split_strategy="disjoint"`**:
+   Cada conversão encerra a jornada atual (`user_J0`) e a interação seguinte inicia uma nova jornada independente (`user_J1`). Recomendado para modelar ciclos de compra onde cada compra reseta o funil.
+2. **`journey_split_strategy="cumulative"`**:
+   Modo avançado (alinhado a GA4 e ferramentas de Analytics): cada conversão gera uma jornada independente (`user_C0`, `user_C1`) incorporando os toques anteriores até o momento daquela compra. Ideal quando a base já vem pré-filtrada por uma *lookback window* no Data Warehouse. Suporta o parâmetro opcional `lookback_window_hours` (ex: `720.0` para 30 dias).
+3. **`journey_split_strategy="none"` (ou `create_journey_id_based_on_conversion=False`)**:
+   Todas as interações do usuário formam uma única jornada. Por padrão (`truncate_post_conversion=True`), interações posteriores à conversão são truncadas da jornada conversora, garantindo que o cálculo de `time_till_conv` seja ancorado na conversão real e evitando que sessões pós-compra recebam crédito indevido em Last Click ou Time Decay.
+
 > ⚠️ **Premissa de Janela de Atribuição (Lookback Window):**
-> O Formato 1 agrupa todas as sessões de um usuário em uma única jornada cronológica contínua, sem aplicar janelas automáticas de lookback (ex.: 30 ou 90 dias) ou tempos limites de inatividade (*inactivity timeout*). Caso não seja feito um filtro prévio, interações ocorridas meses ou anos antes receberão crédito em modelos como First Click, Linear e Position Based. **Certifique-se de que a base de entrada já esteja devidamente recortada na janela temporal desejada antes da ingestão.**
+> Quando não configurado `journey_split_strategy="cumulative"` com `lookback_window_hours`, o Formato 1 agrupa as sessões do usuário sem filtros temporais automáticos (ex.: 30 ou 90 dias). Caso não seja feito um filtro prévio, interações ocorridas meses ou anos antes receberão crédito em modelos como First Click, Linear e Position Based. **Certifique-se de que a base de entrada já esteja devidamente recortada na janela temporal desejada antes da ingestão.**
 
 ### 2. Formato 2: Jornadas Lineares por Linha (`format_type="journey"`)
 Cada linha representa uma jornada completa de um usuário, com os canais e tempos encadeados por um separador (ex: `" > "`).

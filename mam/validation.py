@@ -43,6 +43,8 @@ class InputSpec:
     occurrences_col: Optional[str] = None
     conversion_value_col: Optional[str] = None
     split_on_conversion: bool = False
+    journey_split_strategy: Optional[str] = None
+    lookback_window_hours: Optional[float] = None
     path_separator: str = " > "
 
     @property
@@ -108,6 +110,8 @@ def build_spec(
     path_separator: str = " > ",
     conversion_value_colname: Optional[str] = None,
     columns: Optional[Sequence[str]] = None,
+    journey_split_strategy: Optional[str] = None,
+    lookback_window_hours: Optional[float] = None,
 ) -> InputSpec:
     """Resolves the column names of a format."""
     # In format 2 the time column is optional: without time_till_conv_colname MAM uses
@@ -122,10 +126,17 @@ def build_spec(
         path_separator=path_separator,
     )
     if resolved == "session":
+        split_flag = (
+            journey_split_strategy in ("disjoint", "cumulative")
+            if journey_split_strategy is not None
+            else create_journey_id_based_on_conversion
+        )
         return InputSpec(
             datetime_col=datetime_colname,
             user_id_col=user_id_colname,
-            split_on_conversion=create_journey_id_based_on_conversion,
+            split_on_conversion=split_flag,
+            journey_split_strategy=journey_split_strategy,
+            lookback_window_hours=lookback_window_hours,
             **common,
         )
     if resolved == "journey":
