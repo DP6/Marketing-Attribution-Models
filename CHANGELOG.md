@@ -3,6 +3,19 @@
 From v2.2.0 on, release notes are published on [GitHub Releases](https://github.com/DP6/Marketing-Attribution-Models/releases).
 
 
+## Unreleased
+
+### Features & Bug Fixes
+
+- Fix `time_till_conv` anchor on converting sessions and add `journey_split_strategy` support
+  - Fix issue where sessions occurring after a conversion corrupted `time_till_conv`, inflating journey duration and misattributing credit in Last Click, Position Based, and Time Decay models.
+  - Anchor `time_till_conv` on the actual conversion timestamp ($time\_till\_conv = 0.0$ at conversion).
+  - Add `journey_split_strategy` parameter with support for:
+    - `"disjoint"`: splits journeys at each conversion (`_J0`, `_J1`, ...).
+    - `"cumulative"`: advanced analytics mode generating independent conversion-scoped journeys with cumulative history (`_C0`, `_C1`, ...) and optional `lookback_window_hours`.
+    - `"none"`: single journey per user with `truncate_post_conversion=True` safeguard against post-purchase session noise.
+
+
 ## v2.1.1 (2026-09-21)
 
 ### Bug Fixes

@@ -15,6 +15,132 @@ def _no_times(journey_col: str, path_separator: str) -> pl.Expr:
     )
 
 
+def _build_cumulative_journeys(
+    lf: pl.LazyFrame,
+    datetime_col: str,
+    user_id_col: str,
+    channel_col: str,
+    has_conv_col: str,
+    conversion_value_col: Optional[str] = None,
+    lookback_window_hours: Optional[float] = None,
+) -> pl.LazyFrame:
+    """
+    Gera jornadas cumulativas/sobrepostas por evento de conversão.
+    Cada conversão de um usuário gera uma jornada independente com os toques
+    ocorridos até o momento da conversão (e dentro da lookback_window_hours, se informada).
+    Sessões de usuários não-conversores e toques pós-última conversão formam jornadas não-conversoras.
+    """
+    conv_val_expr = (
+        pl.col(conversion_value_col).cast(pl.Float64).fill_null(0.0)
+        if conversion_value_col
+        else pl.lit(1.0, dtype=pl.Float64)
+    )
+
+    # 1. Isolar cada conversão com seu índice por usuário
+    conversions = (
+        lf.filter(pl.col(has_conv_col))
+        .with_columns(
+            pl.int_range(0, pl.len()).over(user_id_col).alias("__conv_idx"),
+            conv_val_expr.alias("__conv_value"),
+            pl.col(datetime_col).alias("__conv_time"),
+        )
+        .select([user_id_col, "__conv_idx", "__conv_time", "__conv_value"])
+    )
+
+    # 2. Join das sessões com as conversões do usuário
+    time_filter = pl.col(datetime_col) <= pl.col("__conv_time")
+    if lookback_window_hours is not None:
+        lookback_us = lookback_window_hours * 3.6e9
+        time_filter = time_filter & (
+            (pl.col("__conv_time") - pl.col(datetime_col)).dt.total_microseconds()
+            <= lookback_us
+        )
+
+    converting_touches = (
+        lf.join(conversions, on=user_id_col, how="inner")
+        .filter(time_filter)
+        .sort([user_id_col, "__conv_idx", datetime_col], maintain_order=True)
+        .with_columns(
+            pl.concat_str(
+                [pl.col(user_id_col), pl.lit("_C"), pl.col("__conv_idx")]
+            ).alias("journey_id"),
+            (
+                (pl.col("__conv_time") - pl.col(datetime_col)).dt.total_microseconds()
+                / 3.6e9
+            ).alias("time_till_conv"),
+        )
+    )
+
+    conv_journeys = converting_touches.group_by("journey_id", maintain_order=True).agg(
+        [
+            pl.col(channel_col).alias("channels"),
+            pl.col("time_till_conv"),
+            pl.lit(True).alias("has_conversion"),
+            pl.lit(1, dtype=pl.Int64).alias("weight"),
+            pl.col("__conv_value").first().alias("conversion_value"),
+        ]
+    )
+
+    # 3. Usuários que nunca converteram
+    users_with_conv = conversions.select(user_id_col).unique()
+    non_conv_users = (
+        lf.join(users_with_conv, on=user_id_col, how="anti")
+        .sort([user_id_col, datetime_col], maintain_order=True)
+        .with_columns(
+            pl.concat_str([pl.col(user_id_col), pl.lit("_NC")]).alias("journey_id"),
+            (
+                (
+                    pl.col(datetime_col).max().over(user_id_col) - pl.col(datetime_col)
+                ).dt.total_microseconds()
+                / 3.6e9
+            ).alias("time_till_conv"),
+        )
+        .group_by("journey_id", maintain_order=True)
+        .agg(
+            [
+                pl.col(channel_col).alias("channels"),
+                pl.col("time_till_conv"),
+                pl.lit(False).alias("has_conversion"),
+                pl.lit(1, dtype=pl.Int64).alias("weight"),
+                pl.lit(0.0, dtype=pl.Float64).alias("conversion_value"),
+            ]
+        )
+    )
+
+    # 4. Sessões pós-última conversão de usuários que converteram (se houver)
+    last_conv_per_user = conversions.group_by(user_id_col).agg(
+        pl.col("__conv_time").max().alias("__last_conv_time")
+    )
+    post_conv_sessions = (
+        lf.join(last_conv_per_user, on=user_id_col, how="inner")
+        .filter(pl.col(datetime_col) > pl.col("__last_conv_time"))
+        .sort([user_id_col, datetime_col], maintain_order=True)
+        .with_columns(
+            pl.concat_str([pl.col(user_id_col), pl.lit("_NC")]).alias("journey_id"),
+            (
+                (
+                    pl.col(datetime_col).max().over(user_id_col) - pl.col(datetime_col)
+                ).dt.total_microseconds()
+                / 3.6e9
+            ).alias("time_till_conv"),
+        )
+        .group_by("journey_id", maintain_order=True)
+        .agg(
+            [
+                pl.col(channel_col).alias("channels"),
+                pl.col("time_till_conv"),
+                pl.lit(False).alias("has_conversion"),
+                pl.lit(1, dtype=pl.Int64).alias("weight"),
+                pl.lit(0.0, dtype=pl.Float64).alias("conversion_value"),
+            ]
+        )
+    )
+
+    return pl.concat(
+        [conv_journeys, non_conv_users, post_conv_sessions], how="vertical_relaxed"
+    )
+
+
 def pipeline_format_1_to_unified(
     df: pl.DataFrame,
     datetime_col: str,
@@ -23,6 +149,9 @@ def pipeline_format_1_to_unified(
     has_conv_col: str,
     create_journey_id_based_on_conversion: bool = False,
     conversion_value_col: Optional[str] = None,
+    journey_split_strategy: Optional[str] = None,
+    lookback_window_hours: Optional[float] = None,
+    truncate_post_conversion: bool = True,
 ) -> pl.DataFrame:
     """
     Converts Format 1 (Sessions / Touchpoints) to the Unified Internal Representation.
@@ -58,8 +187,35 @@ def pipeline_format_1_to_unified(
     # order of the input rows, so the same data always gives the same journeys
     lf = lf.sort([user_id_col, datetime_col], maintain_order=True)
 
-    # Segment journeys if requested
-    if create_journey_id_based_on_conversion:
+    # Resolve journey segmentation strategy:
+    # "disjoint": cada conversão encerra a jornada (_J0, _J1, ...)
+    # "cumulative": cada conversão gera uma jornada independente com histórico acumulado (_C0, _C1, ...)
+    # "none": 1 usuário = 1 jornada (com truncamento de toques pós-conversão para preservar time_till_conv)
+    if journey_split_strategy is not None:
+        strategy = journey_split_strategy.lower().strip()
+    elif create_journey_id_based_on_conversion:
+        strategy = "disjoint"
+    else:
+        strategy = "none"
+
+    if strategy not in ("disjoint", "cumulative", "none"):
+        raise ValueError(
+            f"Unknown journey_split_strategy '{strategy}'. Supported: 'disjoint', 'cumulative', 'none'."
+        )
+
+    if strategy == "cumulative":
+        unified_lazy = _build_cumulative_journeys(
+            lf,
+            datetime_col=datetime_col,
+            user_id_col=user_id_col,
+            channel_col=channel_col,
+            has_conv_col=has_conv_col,
+            conversion_value_col=conversion_value_col,
+            lookback_window_hours=lookback_window_hours,
+        )
+        return unified_lazy.collect()
+
+    if strategy == "disjoint":
         # Shift conversion flag to group elements AFTER a conversion into a new journey
         # True is treated as 1, False as 0 for cum_sum
         lf = lf.with_columns(
@@ -76,6 +232,19 @@ def pipeline_format_1_to_unified(
             )
         )
     else:
+        # strategy == "none"
+        if truncate_post_conversion:
+            last_conv = (
+                pl.when(pl.col(has_conv_col))
+                .then(pl.col(datetime_col))
+                .otherwise(None)
+                .max()
+                .over(user_id_col)
+            )
+            lf = lf.filter(
+                ~pl.col(has_conv_col).any().over(user_id_col)
+                | (pl.col(datetime_col) <= last_conv)
+            )
         lf = lf.with_columns(pl.col(user_id_col).cast(pl.String).alias("journey_id"))
 
     # Aggregate into lists
@@ -103,7 +272,7 @@ def pipeline_format_1_to_unified(
             pl.col(has_conv_col).any().cast(pl.Float64).alias("conversion_value")
         )
 
-    unified_df = lf.group_by("journey_id").agg(agg_exprs)
+    unified_df = lf.group_by("journey_id", maintain_order=True).agg(agg_exprs)
 
     return unified_df.collect()
 
@@ -232,6 +401,9 @@ class MAMPipeline:
         create_journey_id_based_on_conversion: bool = False,
         path_separator: str = " > ",
         conversion_value_colname: Optional[str] = None,
+        journey_split_strategy: Optional[str] = None,
+        lookback_window_hours: Optional[float] = None,
+        truncate_post_conversion: bool = True,
     ) -> pl.DataFrame:
         """
         Main entrypoint for preprocessing marketing touchpoint data into
@@ -252,6 +424,12 @@ class MAMPipeline:
                 f"Conversion value column '{conversion_value_colname}' not found in DataFrame."
             )
 
+        split_flag = (
+            journey_split_strategy in ("disjoint", "cumulative")
+            if journey_split_strategy is not None
+            else create_journey_id_based_on_conversion
+        )
+
         spec = build_spec(
             format_type,
             channels_colname,
@@ -260,7 +438,7 @@ class MAMPipeline:
             user_id_colname=user_id_colname,
             time_till_conv_colname=time_till_conv_colname,
             occurrences_colname=occurrences_colname,
-            create_journey_id_based_on_conversion=create_journey_id_based_on_conversion,
+            create_journey_id_based_on_conversion=split_flag,
             path_separator=path_separator,
             conversion_value_colname=conversion_value_colname,
             columns=df.columns,
@@ -276,6 +454,9 @@ class MAMPipeline:
                 has_conv_col=journey_with_conv_colname,
                 create_journey_id_based_on_conversion=create_journey_id_based_on_conversion,
                 conversion_value_col=conversion_value_colname,
+                journey_split_strategy=journey_split_strategy,
+                lookback_window_hours=lookback_window_hours,
+                truncate_post_conversion=truncate_post_conversion,
             )
 
         if spec.format_type == "journey":

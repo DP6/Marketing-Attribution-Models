@@ -40,6 +40,9 @@ class MAM:
         path_separator: str = " > ",
         verbose: bool = False,
         conversion_value_colname: Optional[str] = None,
+        journey_split_strategy: Optional[str] = None,
+        lookback_window_hours: Optional[float] = None,
+        truncate_post_conversion: bool = True,
     ):
         self.verbose = verbose
         self.sep = path_separator
@@ -48,6 +51,9 @@ class MAM:
         self.create_journey_id_based_on_conversion = (
             create_journey_id_based_on_conversion
         )
+        self.journey_split_strategy = journey_split_strategy
+        self.lookback_window_hours = lookback_window_hours
+        self.truncate_post_conversion = truncate_post_conversion
         self.results: Dict[str, AttributionResult] = {}
 
         # Conversão de Pandas para Polars sob o capô
@@ -68,6 +74,9 @@ class MAM:
             create_journey_id_based_on_conversion=create_journey_id_based_on_conversion,
             path_separator=path_separator,
             conversion_value_colname=conversion_value_colname,
+            journey_split_strategy=journey_split_strategy,
+            lookback_window_hours=lookback_window_hours,
+            truncate_post_conversion=truncate_post_conversion,
         )
 
     @classmethod
@@ -78,6 +87,8 @@ class MAM:
         path_separator: str,
         conversion_value_colname: Optional[str],
         create_journey_id_based_on_conversion: bool,
+        journey_split_strategy: Optional[str] = None,
+        lookback_window_hours: Optional[float] = None,
     ) -> "MAM":
         """Builds a MAM from an already-unified DataFrame, skipping preprocessing."""
         obj = cls.__new__(cls)
@@ -88,6 +99,9 @@ class MAM:
         obj.create_journey_id_based_on_conversion = (
             create_journey_id_based_on_conversion
         )
+        obj.journey_split_strategy = journey_split_strategy
+        obj.lookback_window_hours = lookback_window_hours
+        obj.truncate_post_conversion = True
         obj.results = {}
         obj.unified_df = unified_df
         return obj

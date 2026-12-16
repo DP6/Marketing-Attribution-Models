@@ -627,6 +627,8 @@ def check_data_quality(
     conversion_value_colname: Optional[str] = None,
     outlier_method: str = "iqr",
     outlier_threshold: float = 3.0,
+    journey_split_strategy: Optional[str] = None,
+    lookback_window_hours: Optional[float] = None,
 ) -> DataQualityReport:
     """Reviews a dataset without running MAM and without changing the data."""
     # Takes the same arguments as MAM. Returns a report with a summary of the dataset,
@@ -666,6 +668,8 @@ def check_data_quality(
         path_separator=path_separator,
         conversion_value_colname=conversion_value_colname,
         columns=df.columns,
+        journey_split_strategy=journey_split_strategy,
+        lookback_window_hours=lookback_window_hours,
     )
     parsed = parse_columns(df, spec)
     report = DataQualityReport(
