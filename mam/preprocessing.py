@@ -30,7 +30,9 @@ def pipeline_format_1_to_unified(
     Columns in output:
     - journey_id: pl.String
     - channels: pl.List(pl.Categorical)
-    - time_till_conv: pl.List(pl.Float64)
+    - time_till_conv: pl.List(pl.Float64), hours from each touchpoint to the last
+      interaction, even for journeys without a conversion. It measures time to
+      conversion only when the conversion is the last interaction.
     - has_conversion: pl.Boolean
     - weight: pl.Int64
     - conversion_value: pl.Float64
