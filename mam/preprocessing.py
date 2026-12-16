@@ -71,9 +71,7 @@ def _build_cumulative_journeys(
         )
     )
 
-    conv_journeys = converting_touches.group_by(
-        "journey_id", maintain_order=True
-    ).agg(
+    conv_journeys = converting_touches.group_by("journey_id", maintain_order=True).agg(
         [
             pl.col(channel_col).alias("channels"),
             pl.col("time_till_conv"),
@@ -92,8 +90,7 @@ def _build_cumulative_journeys(
             pl.concat_str([pl.col(user_id_col), pl.lit("_NC")]).alias("journey_id"),
             (
                 (
-                    pl.col(datetime_col).max().over(user_id_col)
-                    - pl.col(datetime_col)
+                    pl.col(datetime_col).max().over(user_id_col) - pl.col(datetime_col)
                 ).dt.total_microseconds()
                 / 3.6e9
             ).alias("time_till_conv"),
@@ -122,8 +119,7 @@ def _build_cumulative_journeys(
             pl.concat_str([pl.col(user_id_col), pl.lit("_NC")]).alias("journey_id"),
             (
                 (
-                    pl.col(datetime_col).max().over(user_id_col)
-                    - pl.col(datetime_col)
+                    pl.col(datetime_col).max().over(user_id_col) - pl.col(datetime_col)
                 ).dt.total_microseconds()
                 / 3.6e9
             ).alias("time_till_conv"),

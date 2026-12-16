@@ -1,21 +1,13 @@
+"""Tests for journey_split_strategy options and post-conversion handling."""
+
 import polars as pl
 import pytest
-from mam.preprocessing import MAMPipeline, pipeline_format_1_to_unified
+from mam.preprocessing import MAMPipeline
 
 
 @pytest.fixture
 def multi_conversion_session_df():
-    """
-    User u1 has 2 conversions and a post-conversion browsing touch:
-      - 2026-01-01 10:00: Search (conv=False)
-      - 2026-01-02 12:00: Direct (conv=True, rev=100) -> Conv 0
-      - 2026-01-05 15:00: Social (conv=False)
-      - 2026-01-10 18:00: Email (conv=True, rev=200) -> Conv 1
-      - 2026-01-12 09:00: Direct (conv=False) -> Post-conversion touch
-    User u2 has no conversions:
-      - 2026-01-03 10:00: Display (conv=False)
-      - 2026-01-04 10:00: Search (conv=False)
-    """
+    """Two-user dataset with multiple conversions and post-conversion touches."""
     return pl.DataFrame(
         {
             "user_id": ["u1", "u1", "u1", "u1", "u1", "u2", "u2"],
@@ -262,5 +254,3 @@ def test_check_data_quality_cumulative(multi_conversion_session_df):
 
     assert report.errors == []
     assert report.summary["revenue"] == 300.0
-
-
