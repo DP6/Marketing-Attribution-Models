@@ -134,6 +134,47 @@ mam = MAM(
 )
 ```
 
+#### Duração das jornadas agrupadas (`duration_hist_colname`)
+Ao agrupar, as jornadas de uma linha deixam de ter a sua duração. Para mantê-la, envie uma coluna de texto com quantas jornadas da linha duraram cada hora inteira, no formato `horas:jornadas`, com os itens unidos pelo `path_separator`:
+
+```python
+df = pl.DataFrame({
+    "journey": ["Google_Search > Meta_Ads", "Google_Search > Meta_Ads"],
+    "conversion": [True, False],
+    "occurrences": [7, 8],
+    "durations": ["0:3 > 26:4", "2:8"],  # 3 jornadas com menos de 1 hora, 4 entre 26 e 27 horas
+})
+
+mam = MAM(
+    df=df,
+    format_type="grouped_journey",
+    channels_colname="journey",
+    journey_with_conv_colname="conversion",
+    occurrences_colname="occurrences",
+    duration_hist_colname="durations",
+)
+```
+
+- A duração de uma jornada vai do primeiro ao último toque, **em horas**, arredondada para baixo.
+- Em cada linha, cada hora aparece uma vez, as jornadas são maiores que zero e somam o valor de `occurrences`. A MAM avisa quando há jornadas de mais de um ano, o que costuma indicar durações em segundos ou minutos.
+- O `unified_df` e o `.mam` ganham a coluna `duration_hist` (`List(Struct{hours, journeys})`), e o `generate_report` passa a mostrar a análise de duração. Os modelos não usam a coluna: o Time Decay continua indisponível, porque precisa do tempo de cada toque.
+- O parâmetro é aceito só no formato `grouped_journey`. Nos outros formatos, a duração já vem dos tempos de cada jornada.
+
+No BigQuery, a coluna pode ser montada a partir das jornadas individuais:
+
+```sql
+WITH por_hora AS (
+  SELECT path, converted, CAST(FLOOR(duration_hours) AS INT64) AS hours, COUNT(*) AS journeys
+  FROM jornadas_individuais
+  GROUP BY path, converted, hours
+)
+SELECT path, converted,
+       SUM(journeys) AS occurrences,
+       STRING_AGG(FORMAT('%d:%d', hours, journeys), ' > ' ORDER BY hours) AS durations
+FROM por_hora
+GROUP BY path, converted
+```
+
 ---
 
 ## 💰 Atribuição Baseada em Receita (Revenue Attribution)
@@ -357,7 +398,7 @@ O `.mam` é um ZIP (sem compressão) com arquivos Parquet e um `manifest.json`:
 | Membro | Conteúdo |
 |---|---|
 | `manifest.json` | `format`, `format_version` (atualmente `2`), `mam_version`, `created_at`, parâmetros de entrada (`input`), lista de `models` (nome, `status`, `params`; `channels_dtype` apenas nas entradas `ok` e `error` apenas nas entradas `error`) e contagem de linhas por membro (`files`) |
-| `input/journeys.parquet` | DataFrame unificado de jornadas (canais como lista de strings) |
+| `input/journeys.parquet` | DataFrame unificado de jornadas (canais como lista de strings; coluna `duration_hist` apenas quando `duration_hist_colname` foi informado) |
 | `results/attribution.parquet` | Atribuição de todos os modelos em formato longo: `model`, `channel`, `attribution` |
 | `markov/transition_matrix.parquet` | Matriz de transição em formato longo: `from_state`, `to_state`, `probability` (apenas se `markov` foi salvo) |
 | `markov/removal_effect.parquet` | `channel`, `removal_effect` (apenas se `markov` foi salvo) |

@@ -42,6 +42,7 @@ class InputSpec:
     time_col: Optional[str] = None
     occurrences_col: Optional[str] = None
     conversion_value_col: Optional[str] = None
+    duration_hist_col: Optional[str] = None
     split_on_conversion: bool = False
     path_separator: str = " > "
 
@@ -59,6 +60,7 @@ class InputSpec:
             self.time_col,
             self.occurrences_col,
             self.conversion_value_col,
+            self.duration_hist_col,
         ]
         return [col for col in cols if col is not None]
 
@@ -108,17 +110,20 @@ def build_spec(
     path_separator: str = " > ",
     conversion_value_colname: Optional[str] = None,
     columns: Optional[Sequence[str]] = None,
+    duration_hist_colname: Optional[str] = None,
 ) -> InputSpec:
     """Resolves the column names of a format."""
     # In format 2 the time column is optional: without time_till_conv_colname MAM uses
     # 'time_till_end' when the data has it, and no times otherwise (every model runs
-    # except Time Decay).
+    # except Time Decay). duration_hist_colname is kept for every format, so that
+    # validation can refuse it outside grouped_journey.
     resolved = resolve_format(format_type)
     common = dict(
         format_type=resolved,
         channels_col=channels_colname,
         has_conv_col=journey_with_conv_colname,
         conversion_value_col=conversion_value_colname,
+        duration_hist_col=duration_hist_colname,
         path_separator=path_separator,
     )
     if resolved == "session":
@@ -172,6 +177,27 @@ def split_path(path: pl.Expr, separator: str) -> pl.Expr:
         path.cast(pl.String)
         .str.split(separator)
         .list.eval(pl.element().str.strip_chars())
+    )
+
+
+DURATION_HIST_ITEM = r"^\d+:\d+$"
+# A year: a longer journey usually means durations in seconds or minutes, not hours
+MAX_PLAUSIBLE_HOURS = 24 * 365
+
+
+def parse_duration_hist(text: pl.Expr, separator: str) -> pl.Expr:
+    """Reads "hours:journeys" items joined by the separator ("0:3 > 26:4") into a list
+    of {hours, journeys} structs. Items that can't be read give nulls."""
+    item = pl.element().str.split(":")
+    return split_path(text, separator).list.eval(
+        pl.struct(
+            item.list.get(0, null_on_oob=True)
+            .cast(pl.Int64, strict=False)
+            .alias("hours"),
+            item.list.get(1, null_on_oob=True)
+            .cast(pl.Int64, strict=False)
+            .alias("journeys"),
+        )
     )
 
 
@@ -477,6 +503,108 @@ def _read_occurrences(df: pl.DataFrame, col: str) -> List[Problem]:
     return problems
 
 
+def _read_duration_hist(
+    df: pl.DataFrame, spec: InputSpec
+) -> Tuple[List[Problem], List[Problem]]:
+    """Errors and warnings of the duration histogram column of format 3."""
+    col, separator = spec.duration_hist_col, spec.path_separator
+    series = df.get_column(col)
+    if series.dtype in (pl.Categorical, pl.Enum):
+        series = series.cast(pl.String)
+    if series.dtype != pl.String:
+        return [
+            Problem(
+                "invalid_duration_hist_type",
+                f"Duration histogram '{col}' must be text with 'hours:journeys' items "
+                f"joined by '{separator}', such as '0:3{separator}26:4'. "
+                f"It is {series.dtype}.",
+                df.height,
+            )
+        ], []
+    errors = _rows_problem(
+        "null_duration_hist",
+        series.is_null(),
+        f"Duration histogram '{col}' has no value on",
+    )
+
+    rows = (
+        pl.DataFrame({"raw": series})
+        .select(
+            split_path(pl.col("raw"), separator).alias("text"),
+            parse_duration_hist(pl.col("raw"), separator).alias("item"),
+        )
+        .with_row_index("row")
+        .explode("text", "item")
+        .with_columns(
+            pl.col("item").struct.field("hours"),
+            pl.col("item").struct.field("journeys"),
+            pl.col("text").str.contains(DURATION_HIST_ITEM).alias("well_formed"),
+        )
+        .with_columns(
+            (
+                pl.col("text").is_not_null() & ~pl.col("well_formed").fill_null(False)
+            ).alias("malformed"),
+            # Whole numbers too large for Int64 read as null
+            (
+                pl.col("well_formed")
+                & (pl.col("hours").is_null() | pl.col("journeys").is_null())
+            ).alias("too_large"),
+        )
+        .group_by("row", maintain_order=True)
+        .agg(
+            (pl.col("malformed") | pl.col("too_large").fill_null(False))
+            .any()
+            .alias("malformed"),
+            (pl.col("journeys") == 0).fill_null(False).any().alias("zero"),
+            (pl.col("hours").drop_nulls().is_duplicated()).any().alias("repeated"),
+            (pl.col("hours") > MAX_PLAUSIBLE_HOURS)
+            .fill_null(False)
+            .any()
+            .alias("long"),
+            pl.col("journeys").sum().alias("total"),
+        )
+    )
+    valid = ~rows.get_column("malformed")
+    errors += _rows_problem(
+        "invalid_duration_hist_item",
+        series.is_not_null() & rows.get_column("malformed"),
+        f"Duration histogram '{col}' must have 'hours:journeys' items with whole "
+        f"numbers, joined by '{separator}'. Other values on",
+    )
+    errors += _rows_problem(
+        "non_positive_duration_hist_journeys",
+        valid & rows.get_column("zero"),
+        f"Duration histogram '{col}' must count journeys above zero. Zero on",
+    )
+    errors += _rows_problem(
+        "repeated_duration_hist_hours",
+        valid & rows.get_column("repeated"),
+        f"Duration histogram '{col}' must list each hour once per row. Repeated on",
+    )
+    if (
+        spec.occurrences_col in df.columns
+        and df.get_column(spec.occurrences_col).dtype.is_numeric()
+    ):
+        occurrences = df.get_column(spec.occurrences_col).cast(pl.Float64)
+        errors += _rows_problem(
+            "duration_hist_occurrences_mismatch",
+            series.is_not_null()
+            & valid
+            & occurrences.is_not_null()
+            & (rows.get_column("total").cast(pl.Float64) != occurrences),
+            f"Duration histogram '{col}' must count as many journeys as "
+            f"'{spec.occurrences_col}'. Different totals on",
+        )
+    warnings_ = _rows_problem(
+        "long_duration_hist",
+        valid & rows.get_column("long"),
+        f"Duration histogram '{col}' has journeys longer than a year "
+        f"({MAX_PLAUSIBLE_HOURS} hours): check that the durations are in hours, not "
+        "seconds or minutes. Long journeys on",
+    )
+    return errors, warnings_
+
+
 def revenue_row_masks(
     df: pl.DataFrame,
     spec: InputSpec,
@@ -547,6 +675,10 @@ def parse_columns(df: pl.DataFrame, spec: InputSpec) -> ParsedColumns:
         errors += problems
 
     errors += _format_problems(df, spec, parsed)
+    if spec.duration_hist_col in df.columns and spec.format_type == "grouped_journey":
+        hist_errors, hist_warnings = _read_duration_hist(df, spec)
+        errors += hist_errors
+        parsed.warnings += hist_warnings
 
     if spec.format_type != "journey":
         errors += _duplicate_row_problems(df)
@@ -565,6 +697,14 @@ def _argument_problems(df: pl.DataFrame, spec: InputSpec) -> List[Problem]:
             Problem(
                 "missing_arguments",
                 "datetime_colname and user_id_colname are required for 'session' format.",
+            )
+        )
+    if spec.duration_hist_col and spec.format_type != "grouped_journey":
+        problems.append(
+            Problem(
+                "duration_hist_outside_grouped_journey",
+                "duration_hist_colname is only for the 'grouped_journey' format: the "
+                f"'{spec.format_type}' format takes durations from its own times.",
             )
         )
     missing = [col for col in spec.required_cols if col not in df.columns]

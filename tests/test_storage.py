@@ -71,6 +71,7 @@ def test_save_writes_expected_members_stored_and_snappy(mam_f2, tmp_path):
         "format_type": "journey",
         "path_separator": " > ",
         "conversion_value_column": None,
+        "duration_hist_column": None,
         "create_journey_id_based_on_conversion": False,
     }
     assert manifest["files"]["input/journeys.parquet"]["rows"] == 4

@@ -2,7 +2,13 @@ from typing import Union, Optional
 import polars as pl
 import pandas as pd
 
-from .validation import build_spec, parse_iso_dates, split_path, validate_input
+from .validation import (
+    build_spec,
+    parse_duration_hist,
+    parse_iso_dates,
+    split_path,
+    validate_input,
+)
 
 # Name of MAM's own row counter, so it can't clash with a column of the input
 ROW_INDEX = "__mam_row_index"
@@ -174,9 +180,14 @@ def pipeline_format_3_to_unified(
     has_conv_col: str,
     path_separator: str = " > ",
     conversion_value_col: Optional[str] = None,
+    duration_hist_col: Optional[str] = None,
 ) -> pl.DataFrame:
     """
     Converts Format 3 (Grouped Journeys / Frequencies) to the Unified Internal Representation.
+
+    With duration_hist_col ("hours:journeys" items, such as "0:3 > 26:4") the result
+    also has a duration_hist column: List(Struct{hours, journeys}), the journeys of
+    the row by whole hours of duration. Times per touch stay null.
     """
     col_exprs = [
         pl.concat_str([pl.lit("path_"), pl.col(ROW_INDEX)]).alias("journey_id"),
@@ -200,20 +211,24 @@ def pipeline_format_3_to_unified(
             pl.col(has_conv_col).cast(pl.Float64).alias("conversion_value")
         )
 
-    unified_df = (
-        df.lazy()
-        .with_row_index(ROW_INDEX)
-        .with_columns(col_exprs)
-        .select(
-            [
-                "journey_id",
-                "channels",
-                "time_till_conv",
-                "has_conversion",
-                "weight",
-                "conversion_value",
-            ]
+    columns = [
+        "journey_id",
+        "channels",
+        "time_till_conv",
+        "has_conversion",
+        "weight",
+        "conversion_value",
+    ]
+    if duration_hist_col:
+        col_exprs.append(
+            parse_duration_hist(pl.col(duration_hist_col), path_separator).alias(
+                "duration_hist"
+            )
         )
+        columns.append("duration_hist")
+
+    unified_df = (
+        df.lazy().with_row_index(ROW_INDEX).with_columns(col_exprs).select(columns)
     )
     return unified_df.collect()
 
@@ -232,6 +247,7 @@ class MAMPipeline:
         create_journey_id_based_on_conversion: bool = False,
         path_separator: str = " > ",
         conversion_value_colname: Optional[str] = None,
+        duration_hist_colname: Optional[str] = None,
     ) -> pl.DataFrame:
         """
         Main entrypoint for preprocessing marketing touchpoint data into
@@ -264,6 +280,7 @@ class MAMPipeline:
             path_separator=path_separator,
             conversion_value_colname=conversion_value_colname,
             columns=df.columns,
+            duration_hist_colname=duration_hist_colname,
         )
 
         if spec.is_session:
@@ -312,4 +329,5 @@ class MAMPipeline:
             has_conv_col=journey_with_conv_colname,
             path_separator=path_separator,
             conversion_value_col=conversion_value_colname,
+            duration_hist_col=spec.duration_hist_col,
         )
