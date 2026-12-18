@@ -40,10 +40,12 @@ class MAM:
         path_separator: str = " > ",
         verbose: bool = False,
         conversion_value_colname: Optional[str] = None,
+        duration_hist_colname: Optional[str] = None,
     ):
         self.verbose = verbose
         self.sep = path_separator
         self.conversion_value_colname = conversion_value_colname
+        self.duration_hist_colname = duration_hist_colname
         self.format_type = resolve_format(format_type)
         self.create_journey_id_based_on_conversion = (
             create_journey_id_based_on_conversion
@@ -68,6 +70,7 @@ class MAM:
             create_journey_id_based_on_conversion=create_journey_id_based_on_conversion,
             path_separator=path_separator,
             conversion_value_colname=conversion_value_colname,
+            duration_hist_colname=duration_hist_colname,
         )
 
     @classmethod
@@ -78,12 +81,14 @@ class MAM:
         path_separator: str,
         conversion_value_colname: Optional[str],
         create_journey_id_based_on_conversion: bool,
+        duration_hist_colname: Optional[str] = None,
     ) -> "MAM":
         """Builds a MAM from an already-unified DataFrame, skipping preprocessing."""
         obj = cls.__new__(cls)
         obj.verbose = False
         obj.sep = path_separator
         obj.conversion_value_colname = conversion_value_colname
+        obj.duration_hist_colname = duration_hist_colname
         obj.format_type = resolve_format(format_type)
         obj.create_journey_id_based_on_conversion = (
             create_journey_id_based_on_conversion

@@ -164,6 +164,7 @@ def save_mam(
             "format_type": mam.format_type,
             "path_separator": mam.sep,
             "conversion_value_column": mam.conversion_value_colname,
+            "duration_hist_column": getattr(mam, "duration_hist_colname", None),
             "create_journey_id_based_on_conversion": bool(
                 mam.create_journey_id_based_on_conversion
             ),
@@ -247,6 +248,7 @@ def load_mam(path: str) -> "MAM":
             inp["path_separator"],
             inp["conversion_value_column"],
             inp["create_journey_id_based_on_conversion"],
+            inp.get("duration_hist_column"),
         )
 
         attribution = _read_member(zf, ATTRIBUTION)

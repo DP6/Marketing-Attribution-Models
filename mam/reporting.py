@@ -7,6 +7,38 @@ from jinja2 import Template
 from typing import List, Dict, Any, Optional
 
 
+def _journey_durations(unified_df: pl.DataFrame) -> pl.DataFrame:
+    """has_conversion, duration (hours) and weight, one row per duration known.
+
+    A journey's duration is its largest time_till_conv. Format 3 rows with a
+    duration_hist give one row per hour they list, weighted by its journeys.
+    """
+    times = pl.col("time_till_conv").list.max().alias("duration")
+    if "duration_hist" not in unified_df.columns:
+        return unified_df.select("has_conversion", times, "weight")
+    with_hist = pl.col("duration_hist").is_not_null()
+    from_hist = (
+        unified_df.filter(with_hist)
+        .select("has_conversion", "duration_hist")
+        .explode("duration_hist")
+        .select(
+            "has_conversion",
+            pl.col("duration_hist")
+            .struct.field("hours")
+            .cast(pl.Float64)
+            .alias("duration"),
+            pl.col("duration_hist")
+            .struct.field("journeys")
+            .cast(pl.Int64)
+            .alias("weight"),
+        )
+    )
+    from_times = unified_df.filter(~with_hist).select(
+        "has_conversion", times, pl.col("weight").cast(pl.Int64)
+    )
+    return pl.concat([from_times, from_hist])
+
+
 def generate_report(
     mam_instance,
     models: List[str],
@@ -104,9 +136,7 @@ def generate_report(
     tp_hist_non_conv = get_tp_histogram_data(df_non_conv_tp)
 
     # Estatísticas de Duração
-    df_with_duration = unified_df.with_columns(
-        pl.col("time_till_conv").list.max().alias("duration")
-    )
+    df_with_duration = _journey_durations(unified_df)
     # Verifica se os dados de tempo estão disponíveis (se todos forem nulos, não estão)
     duration_not_null = df_with_duration.filter(pl.col("duration").is_not_null())
     time_available = len(duration_not_null) > 0

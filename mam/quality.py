@@ -140,6 +140,11 @@ def _expected_types(spec: InputSpec) -> Dict[str, str]:
     else:
         expected[spec.channels_col] = f"text, channels {separator}"
         expected[spec.occurrences_col] = "whole numbers above zero"
+        if spec.duration_hist_col:
+            expected[spec.duration_hist_col] = (
+                f"text, 'hours:journeys' items {separator}, journeys adding up to "
+                "the occurrences"
+            )
     # Optional columns not in use (format 2 times) and session columns not given
     return {col: kind for col, kind in expected.items() if col is not None}
 
@@ -627,6 +632,7 @@ def check_data_quality(
     conversion_value_colname: Optional[str] = None,
     outlier_method: str = "iqr",
     outlier_threshold: float = 3.0,
+    duration_hist_colname: Optional[str] = None,
 ) -> DataQualityReport:
     """Reviews a dataset without running MAM and without changing the data."""
     # Takes the same arguments as MAM. Returns a report with a summary of the dataset,
@@ -638,7 +644,8 @@ def check_data_quality(
     # Q1 - t * IQR or above Q3 + t * IQR; a measure with IQR 0 gets no cut, and the
     # report says so) or by z-score ("zscore": more than t standard deviations from
     # the mean), with t = outlier_threshold. report.remove_outliers(df) returns the
-    # data without them.
+    # data without them. A grouped_journey row with a duration histogram holds many
+    # durations, so it gets no duration outlier cut: only its histogram is validated.
     if outlier_method not in OUTLIER_METHODS:
         raise ValueError(
             f"outlier_method must be one of {OUTLIER_METHODS}, not {outlier_method!r}."
@@ -666,6 +673,7 @@ def check_data_quality(
         path_separator=path_separator,
         conversion_value_colname=conversion_value_colname,
         columns=df.columns,
+        duration_hist_colname=duration_hist_colname,
     )
     parsed = parse_columns(df, spec)
     report = DataQualityReport(
