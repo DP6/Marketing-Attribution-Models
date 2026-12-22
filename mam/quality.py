@@ -629,11 +629,7 @@ def check_data_quality(
     outlier_threshold: float = 3.0,
     elapsed_time: bool = False,
 ) -> DataQualityReport:
-    """
-    Reviews a dataset without running MAM and without changing the data.
-
-    Set elapsed_time=True for increasing elapsed-time values in format "journey".
-    """
+    """Reviews a dataset without running MAM and without changing the data (set elapsed_time=True for increasing elapsed times in format "journey")."""
     # Takes the same arguments as MAM. Returns a report with a summary of the dataset,
     # the errors that stop MAM, the warnings it runs with, the data quality findings
     # that only this function reports, the type expected for each column, and the
