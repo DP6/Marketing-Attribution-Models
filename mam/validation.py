@@ -440,9 +440,9 @@ def _read_times(
         )
         .group_by("row", maintain_order=True)
         .agg(
-            pl.col(
-                "text", "infinite", "negative", "increasing", "decreasing"
-            ).fill_null(False).any()
+            pl.col("text", "infinite", "negative", "increasing", "decreasing")
+            .fill_null(False)
+            .any()
         )
     )
     direction_check = (
@@ -482,9 +482,9 @@ def _conversion_end_time_problems(
     if spec.elapsed_time:
         times = times.list.eval(pl.element().max() - pl.element())
     final_times = df.select(times.list.last()).to_series()
-    nonzero_conversion_ends = (
-        conversion_flags.fill_null(False) & (final_times != 0).fill_null(False)
-    )
+    nonzero_conversion_ends = conversion_flags.fill_null(False) & (
+        final_times != 0
+    ).fill_null(False)
     return _rows_problem(
         "conversion_time_not_zero",
         nonzero_conversion_ends,

@@ -125,9 +125,7 @@ def pipeline_format_2_to_unified(
     except Time Decay.
     """
     if time_col:
-        times = split_path(pl.col(time_col), path_separator).cast(
-            pl.List(pl.Float64)
-        )
+        times = split_path(pl.col(time_col), path_separator).cast(pl.List(pl.Float64))
         if elapsed_time:
             times = times.list.eval(pl.element().max() - pl.element())
     else:
