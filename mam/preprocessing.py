@@ -116,6 +116,7 @@ def pipeline_format_2_to_unified(
     has_conv_col: str,
     path_separator: str = " > ",
     conversion_value_col: Optional[str] = None,
+    elapsed_time: bool = False,
 ) -> pl.DataFrame:
     """
     Converts Format 2 (Journeys) to the Unified Internal Representation.
@@ -123,11 +124,12 @@ def pipeline_format_2_to_unified(
     Without a time column the times are null, as in format 3: every model runs
     except Time Decay.
     """
-    times = (
-        split_path(pl.col(time_col), path_separator).cast(pl.List(pl.Float64))
-        if time_col
-        else _no_times(journey_col, path_separator)
-    )
+    if time_col:
+        times = split_path(pl.col(time_col), path_separator).cast(pl.List(pl.Float64))
+        if elapsed_time:
+            times = times.list.eval(pl.element().max() - pl.element())
+    else:
+        times = _no_times(journey_col, path_separator)
     col_exprs = [
         pl.col(journey_id_col).cast(pl.String).alias("journey_id"),
         split_path(pl.col(journey_col), path_separator)
@@ -232,11 +234,14 @@ class MAMPipeline:
         create_journey_id_based_on_conversion: bool = False,
         path_separator: str = " > ",
         conversion_value_colname: Optional[str] = None,
+        elapsed_time: bool = False,
     ) -> pl.DataFrame:
         """
         Main entrypoint for preprocessing marketing touchpoint data into
         the Unified Internal Representation.
 
+        For format "journey", elapsed_time=True converts increasing elapsed
+        times into times remaining until the end of each journey.
         Raises InputValidationError when the data would make MAM fail or return
         wrong results, and warns when it can run with it. check_data_quality
         reports the same problems, and more, without running MAM.
@@ -264,6 +269,7 @@ class MAMPipeline:
             path_separator=path_separator,
             conversion_value_colname=conversion_value_colname,
             columns=df.columns,
+            elapsed_time=elapsed_time,
         )
 
         if spec.is_session:
@@ -296,6 +302,7 @@ class MAMPipeline:
                 has_conv_col=journey_with_conv_colname,
                 path_separator=path_separator,
                 conversion_value_col=conversion_value_colname,
+                elapsed_time=elapsed_time,
             )
 
         occurrences_col = spec.occurrences_col

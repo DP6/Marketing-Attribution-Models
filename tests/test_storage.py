@@ -46,6 +46,30 @@ def test_from_unified_skips_preprocessing(small_format_1_df):
     )
 
 
+def test_elapsed_time_config_round_trips(tmp_path):
+    df = pl.DataFrame(
+        {
+            "journey_id": ["j1"],
+            "journey": ["A > B > C"],
+            "elapsed": ["0.0 > 36.0 > 72.0"],
+            "has_conversion": [True],
+        }
+    )
+    mam = MAM(
+        df,
+        format_type="journey",
+        channels_colname="journey",
+        journey_with_conv_colname="has_conversion",
+        time_till_conv_colname="elapsed",
+        elapsed_time=True,
+    )
+    path = tmp_path / "elapsed.mam"
+
+    mam.save(str(path), models=["last_click"])
+
+    assert MAM.load(str(path)).elapsed_time is True
+
+
 # ---- save ----
 ALL = list(MODEL_NAMES)
 
@@ -72,6 +96,7 @@ def test_save_writes_expected_members_stored_and_snappy(mam_f2, tmp_path):
         "path_separator": " > ",
         "conversion_value_column": None,
         "create_journey_id_based_on_conversion": False,
+        "elapsed_time": False,
     }
     assert manifest["files"]["input/journeys.parquet"]["rows"] == 4
     assert manifest["created_at"].endswith("Z")
@@ -196,6 +221,7 @@ def test_round_trip(builder, request, tmp_path):
     assert loaded.unified_df.sort("journey_id").equals(m.unified_df.sort("journey_id"))
     assert loaded.format_type == m.format_type and loaded.sep == m.sep
     assert loaded.conversion_value_colname == m.conversion_value_colname
+    assert loaded.elapsed_time == m.elapsed_time
     for name in models:
         assert (
             loaded.results[name]

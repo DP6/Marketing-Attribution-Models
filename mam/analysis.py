@@ -23,6 +23,7 @@ class JAToolbox:
         occurrences_colname: Optional[str] = None,
         create_journey_id_based_on_conversion: bool = False,
         path_separator: str = " > ",
+        elapsed_time: bool = False,
     ):
         """
         Inicializa a Journey Analysis Toolbox (JAToolbox).
@@ -70,6 +71,9 @@ class JAToolbox:
             Se True, divide as jornadas de usuários em sessões com base em conversões intermediárias.
         path_separator : str, padrão " > "
             O delimitador de texto que separa as mídias nos caminhos originais de texto.
+        elapsed_time : bool, padrão False
+            Se True, converte tempos crescentes desde o início da jornada em tempos
+            até o fim (formato 'journey').
 
         Exemplos de Uso
         ---------------
@@ -100,6 +104,7 @@ class JAToolbox:
                 occurrences_colname=occurrences_colname,
                 create_journey_id_based_on_conversion=create_journey_id_based_on_conversion,
                 path_separator=path_separator,
+                elapsed_time=elapsed_time,
             )
             # Reconfigura as colunas padrão do formato unificado interno resultante do pipeline
             self.channels_col = "channels"

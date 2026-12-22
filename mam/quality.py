@@ -627,8 +627,9 @@ def check_data_quality(
     conversion_value_colname: Optional[str] = None,
     outlier_method: str = "iqr",
     outlier_threshold: float = 3.0,
+    elapsed_time: bool = False,
 ) -> DataQualityReport:
-    """Reviews a dataset without running MAM and without changing the data."""
+    """Reviews a dataset without running MAM and without changing the data (set elapsed_time=True for increasing elapsed times in format "journey")."""
     # Takes the same arguments as MAM. Returns a report with a summary of the dataset,
     # the errors that stop MAM, the warnings it runs with, the data quality findings
     # that only this function reports, the type expected for each column, and the
@@ -666,6 +667,7 @@ def check_data_quality(
         path_separator=path_separator,
         conversion_value_colname=conversion_value_colname,
         columns=df.columns,
+        elapsed_time=elapsed_time,
     )
     parsed = parse_columns(df, spec)
     report = DataQualityReport(
