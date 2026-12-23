@@ -1,3 +1,4 @@
+import math
 import os
 import sys
 import warnings
@@ -45,6 +46,7 @@ class InputSpec:
     split_on_conversion: bool = False
     journey_split_strategy: Optional[str] = None
     lookback_window_hours: Optional[float] = None
+    truncate_post_conversion: bool = True
     path_separator: str = " > "
 
     @property
@@ -98,6 +100,41 @@ def resolve_format(format_type: str) -> str:
     return normalized
 
 
+JOURNEY_SPLIT_STRATEGIES = ("none", "disjoint", "cumulative")
+
+
+def resolve_journey_split(
+    journey_split_strategy: Optional[str],
+    create_journey_id_based_on_conversion: bool = False,
+) -> str:
+    """The strategy that builds the journeys of format 1, from either argument."""
+    # Only the exact names run: anything else stops, with the names that do
+    if journey_split_strategy is None:
+        return "disjoint" if create_journey_id_based_on_conversion else "none"
+    if journey_split_strategy not in JOURNEY_SPLIT_STRATEGIES:
+        raise ValueError(
+            f"Unknown journey_split_strategy {journey_split_strategy!r}. "
+            f"Supported: {', '.join(repr(name) for name in JOURNEY_SPLIT_STRATEGIES)}."
+        )
+    return journey_split_strategy
+
+
+def check_lookback_window(lookback_window_hours: Optional[float]) -> None:
+    """None means no window; otherwise a finite number of hours above 0."""
+    if lookback_window_hours is None:
+        return
+    if (
+        isinstance(lookback_window_hours, bool)
+        or not isinstance(lookback_window_hours, (int, float))
+        or not math.isfinite(lookback_window_hours)
+        or lookback_window_hours <= 0
+    ):
+        raise ValueError(
+            "lookback_window_hours must be a number above 0, "
+            f"not {lookback_window_hours!r}."
+        )
+
+
 def build_spec(
     format_type: str,
     channels_colname: str,
@@ -112,6 +149,7 @@ def build_spec(
     columns: Optional[Sequence[str]] = None,
     journey_split_strategy: Optional[str] = None,
     lookback_window_hours: Optional[float] = None,
+    truncate_post_conversion: bool = True,
 ) -> InputSpec:
     """Resolves the column names of a format."""
     # In format 2 the time column is optional: without time_till_conv_colname MAM uses
@@ -126,17 +164,17 @@ def build_spec(
         path_separator=path_separator,
     )
     if resolved == "session":
-        split_flag = (
-            journey_split_strategy in ("disjoint", "cumulative")
-            if journey_split_strategy is not None
-            else create_journey_id_based_on_conversion
+        strategy = resolve_journey_split(
+            journey_split_strategy, create_journey_id_based_on_conversion
         )
+        check_lookback_window(lookback_window_hours)
         return InputSpec(
             datetime_col=datetime_colname,
             user_id_col=user_id_colname,
-            split_on_conversion=split_flag,
-            journey_split_strategy=journey_split_strategy,
+            split_on_conversion=strategy != "none",
+            journey_split_strategy=strategy,
             lookback_window_hours=lookback_window_hours,
+            truncate_post_conversion=truncate_post_conversion,
             **common,
         )
     if resolved == "journey":

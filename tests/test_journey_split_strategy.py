@@ -1,5 +1,7 @@
 """Tests for journey_split_strategy options and post-conversion handling."""
 
+import datetime
+
 import polars as pl
 import pytest
 from mam.preprocessing import MAMPipeline
@@ -288,3 +290,154 @@ def test_revenue_on_a_non_converting_row_is_an_error(
             conversion_value_colname="revenue",
             journey_split_strategy=strategy,
         )
+
+
+SESSION_ARGS = dict(
+    format_type="session",
+    channels_colname="channel",
+    journey_with_conv_colname="has_conversion",
+    datetime_colname="datetime",
+    user_id_colname="user_id",
+    conversion_value_colname="revenue",
+)
+
+
+def _entry_points():
+    """MAM, the pipeline and check_data_quality all take the same arguments."""
+    from mam import MAM, check_data_quality
+
+    return [
+        lambda df, **kw: MAM(df, **SESSION_ARGS, **kw),
+        lambda df, **kw: MAMPipeline.preprocess(df=df, **SESSION_ARGS, **kw),
+        lambda df, **kw: check_data_quality(df, **SESSION_ARGS, **kw),
+    ]
+
+
+@pytest.mark.parametrize("entry", range(3), ids=["MAM", "pipeline", "quality"])
+@pytest.mark.parametrize(
+    "strategy", ["Disjoint", "CUMULATIVE", " none", "cumulative ", "foo", ""]
+)
+def test_strategy_must_be_one_of_the_exact_names(
+    multi_conversion_session_df, entry, strategy
+):
+    """Only the exact lower-case names run, and the error lists them."""
+    with pytest.raises(ValueError, match=r"'none', 'disjoint', 'cumulative'") as raised:
+        _entry_points()[entry](
+            multi_conversion_session_df, journey_split_strategy=strategy
+        )
+    assert repr(strategy) in str(raised.value)
+
+
+@pytest.mark.parametrize("entry", range(3), ids=["MAM", "pipeline", "quality"])
+@pytest.mark.parametrize(
+    "hours", [0, 0.0, -5, -0.5, float("nan"), float("inf"), "720", True]
+)
+def test_lookback_window_must_be_a_number_above_zero(
+    multi_conversion_session_df, entry, hours
+):
+    with pytest.raises(
+        ValueError, match="lookback_window_hours must be a number above 0"
+    ):
+        _entry_points()[entry](
+            multi_conversion_session_df,
+            journey_split_strategy="cumulative",
+            lookback_window_hours=hours,
+        )
+
+
+@pytest.mark.parametrize("entry", range(3), ids=["MAM", "pipeline", "quality"])
+@pytest.mark.parametrize("hours", [1, 0.5, 720.0])
+def test_positive_lookback_window_runs(multi_conversion_session_df, entry, hours):
+    _entry_points()[entry](
+        multi_conversion_session_df,
+        journey_split_strategy="cumulative",
+        lookback_window_hours=hours,
+    )
+
+
+def _outlier_session_df():
+    """30 journeys of 2 to 5 touches, plus 'big' (long before both conversions) and
+    'late' (40 touches after its conversion)."""
+    rows = []
+    start = datetime.datetime(2026, 1, 1)
+
+    def touch(user, hours, channel, conv=False, revenue=0.0):
+        when = start + datetime.timedelta(hours=hours)
+        rows.append((user, when, channel, conv, revenue))
+
+    for i in range(30):
+        for k in range(i % 4 + 1):
+            touch(f"u{i}", -1000 + 10 * i + k, "Search")
+        touch(f"u{i}", -1000 + 10 * i + 5, "Email", True, 10.0)
+    for h in range(40):
+        touch("big", 100 + h, f"ch{h % 5}")
+    touch("big", 140, "Email", True, 10.0)
+    touch("big", 141, "Direct")
+    touch("big", 142, "Email", True, 10.0)
+    touch("late", 200, "Search")
+    touch("late", 201, "Email", True, 10.0)
+    for h in range(40):
+        touch("late", 202 + h, f"ch{h % 5}")
+    return pl.DataFrame(
+        rows,
+        schema=["user_id", "datetime", "channel", "has_conversion", "revenue"],
+        orient="row",
+    )
+
+
+def _unified_steps(df, **kw):
+    unified = MAMPipeline.preprocess(df=df, **SESSION_ARGS, **kw)
+    return dict(
+        zip(unified["journey_id"].to_list(), unified["channels"].list.len().to_list())
+    )
+
+
+@pytest.mark.parametrize(
+    "kw, expected",
+    [
+        ({}, {"big"}),
+        ({"truncate_post_conversion": False}, {"big", "late"}),
+        ({"journey_split_strategy": "disjoint"}, {"big_J0", "late_J1"}),
+        ({"journey_split_strategy": "cumulative"}, {"big_C0", "big_C1", "late_NC"}),
+    ],
+)
+def test_quality_outliers_are_the_journeys_mam_builds(kw, expected):
+    """check_data_quality builds its journeys with the same strategy as MAM."""
+    from mam import check_data_quality
+
+    df = _outlier_session_df()
+    report = check_data_quality(df, **SESSION_ARGS, **kw)
+    steps = _unified_steps(df, **kw)
+
+    flagged = report.outlier_journeys.filter(
+        pl.col("outlier_on").str.contains("n_steps")
+    )
+    assert set(flagged["journey_id"]) == expected
+    assert set(flagged["journey_id"]) <= set(steps)
+    assert report.summary["journeys"] == len(steps)
+
+
+@pytest.mark.parametrize(
+    "kw, big_rows_left, late_rows_left",
+    [
+        # 'big' has 43 rows and 'late' 42 (2 up to its conversion, then 40)
+        ({}, 0, 42),
+        ({"truncate_post_conversion": False}, 0, 0),
+        ({"journey_split_strategy": "disjoint"}, 2, 2),
+        ({"journey_split_strategy": "cumulative"}, 0, 2),
+    ],
+)
+def test_remove_outliers_drops_the_rows_of_the_flagged_journeys(
+    kw, big_rows_left, late_rows_left
+):
+    """Every input row of a flagged journey goes, and only those rows."""
+    from mam import check_data_quality
+
+    df = _outlier_session_df()
+    report = check_data_quality(df, **SESSION_ARGS, **kw)
+
+    left = report.remove_outliers(df).group_by("user_id").len()
+    counts = dict(zip(left["user_id"].to_list(), left["len"].to_list()))
+    assert counts.get("big", 0) == big_rows_left
+    assert counts.get("late", 0) == late_rows_left
+    assert sum(n for u, n in counts.items() if u.startswith("u")) == 103
