@@ -180,6 +180,8 @@ res_linear = mam.run_linear().to_polars()
 print(res_linear)
 ```
 
+> ⚠️ **A receita fica só na linha de conversão.** Uma linha com receita maior que zero e sem conversão faz o `MAM` parar com `InputValidationError` (`revenue_without_conversion`), em todos os formatos e em qualquer `journey_split_strategy`. No Formato 1 isso vale mesmo quando a jornada converte em outra linha: some a receita na linha da conversão antes da ingestão.
+
 ### 🔄 Atribuição por Receita no Formato de Jornadas Agrupadas (Format 3)
 
 No **Formato 3 (Jornadas Agrupadas / Frequências)**, cada linha representa um conjunto de jornadas idênticas consolidado por uma coluna de ocorrências (ex: `occurrences`). 

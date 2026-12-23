@@ -203,14 +203,9 @@ def touch_after_conversion(df, rng):
     return pl.concat([df, after]), len(rows)
 
 
-def after_conversion_split(df, rng):
+def after_conversion(df, rng):
     bad, count = touch_after_conversion(df, rng)
     return bad, {"revenue_without_conversion": count}
-
-
-def after_conversion_not_split(df, rng):
-    bad, count = touch_after_conversion(df, rng)
-    return bad, {"revenue_on_touch_in_converting_journey": count}
 
 
 def channels_in_path(df):
@@ -375,8 +370,34 @@ CASES = [
     Case(
         "revenue after the last conversion, split on conversion",
         "session",
-        after_conversion_split,
+        after_conversion,
         kwargs={"create_journey_id_based_on_conversion": True},
+    ),
+    Case(
+        "revenue after the conversion, not split",
+        "session",
+        after_conversion,
+    ),
+    Case(
+        "revenue after the conversion, cumulative",
+        "session",
+        after_conversion,
+        kwargs={"journey_split_strategy": "cumulative"},
+    ),
+    Case(
+        "revenue on a touch before the conversion",
+        "session",
+        set_rows(
+            "revenue", 20.0, touch_before_conversion, "revenue_without_conversion"
+        ),
+    ),
+    Case(
+        "revenue on a touch before the conversion, cumulative",
+        "session",
+        set_rows(
+            "revenue", 20.0, touch_before_conversion, "revenue_without_conversion"
+        ),
+        kwargs={"journey_split_strategy": "cumulative"},
     ),
     Case("missing column", "session", missing_revenue),
     Case("no rows", "session", no_rows),
@@ -386,23 +407,6 @@ CASES = [
         "session",
         set_rows("channel", "(null)", check_name="reserved_channel_name"),
         where="warnings",
-    ),
-    Case(
-        "revenue on a touch before the conversion",
-        "session",
-        set_rows(
-            "revenue",
-            20.0,
-            touch_before_conversion,
-            "revenue_on_touch_in_converting_journey",
-        ),
-        where="quality",
-    ),
-    Case(
-        "revenue after the conversion, not split",
-        "session",
-        after_conversion_not_split,
-        where="quality",
     ),
     Case(
         "zero revenue on a conversion",

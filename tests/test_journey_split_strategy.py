@@ -254,3 +254,37 @@ def test_check_data_quality_cumulative(multi_conversion_session_df):
 
     assert report.errors == []
     assert report.summary["revenue"] == 300.0
+
+
+@pytest.mark.parametrize("strategy", ["none", "disjoint", "cumulative"])
+@pytest.mark.parametrize(
+    "row, where",
+    [(0, "before the first conversion"), (4, "after the last conversion")],
+)
+def test_revenue_on_a_non_converting_row_is_an_error(
+    multi_conversion_session_df, strategy, row, where
+):
+    """Revenue belongs on the converting row: anywhere else MAM stops."""
+    from mam import InputValidationError
+
+    bad = multi_conversion_session_df.with_columns(
+        pl.when(pl.int_range(pl.len()) == row)
+        .then(30.0)
+        .otherwise(pl.col("revenue"))
+        .alias("revenue")
+    )
+
+    with pytest.raises(
+        InputValidationError,
+        match="Revenue 'revenue' is above 0 on rows where conversion 'has_conversion' is false",
+    ):
+        MAMPipeline.preprocess(
+            df=bad,
+            format_type="session",
+            channels_colname="channel",
+            journey_with_conv_colname="has_conversion",
+            datetime_colname="datetime",
+            user_id_colname="user_id",
+            conversion_value_colname="revenue",
+            journey_split_strategy=strategy,
+        )

@@ -13,7 +13,6 @@ from .validation import (
     build_spec,
     flatten,
     parse_columns,
-    revenue_row_masks,
     split_path,
 )
 
@@ -274,17 +273,6 @@ def _revenue_findings(
                 "zero_revenue_conversion",
                 f"{zero} converting row(s) have revenue 0.",
                 zero,
-            )
-        )
-    _, on_touch = revenue_row_masks(df, spec, parsed.flag, parsed.revenue, parsed.dates)
-    touches = 0 if on_touch is None else int(on_touch.sum())
-    if touches:
-        findings.append(
-            Problem(
-                "revenue_on_touch_in_converting_journey",
-                f"{touches} non-converting row(s) have revenue inside a journey that converts. "
-                "MAM adds it to the revenue of that journey.",
-                touches,
             )
         )
     return findings

@@ -488,48 +488,19 @@ def _read_occurrences(df: pl.DataFrame, col: str) -> List[Problem]:
     return problems
 
 
-def revenue_row_masks(
-    df: pl.DataFrame,
-    spec: InputSpec,
-    flag: Optional[pl.Series],
-    revenue: Optional[pl.Series],
-    dates: Optional[pl.Series],
-) -> Tuple[Optional[pl.Series], Optional[pl.Series]]:
-    """Marks rows with revenue and no conversion, as two masks."""
-    # Rows in a journey with no conversion at all, and rows in a journey that converts
-    # on another row.
+def _revenue_without_conversion(
+    flag: Optional[pl.Series], revenue: Optional[pl.Series]
+) -> Optional[pl.Series]:
+    """Marks rows with revenue that are not conversions."""
+    # Revenue belongs on the converting row. In format 1 a touch with revenue and no
+    # conversion is an error even when its journey converts on another row: the journey
+    # split strategies would drop it or count it more than once.
     if flag is None or revenue is None:
-        return None, None
-    flag = flag.fill_null(False)
+        return None
     # NaN and infinite values are already errors of their own (NaN counts as above zero)
-    with_revenue = ~flag & (revenue.is_finite() & (revenue > 0)).fill_null(False)
-    if not spec.is_session:
-        return with_revenue, pl.Series([False] * df.height)
-    if spec.user_id_col not in df.columns:
-        return None, None
-
-    frame = pl.DataFrame(
-        {
-            "user": df.get_column(spec.user_id_col),
-            "flag": flag,
-            "date": (
-                dates
-                if dates is not None
-                else pl.Series([None] * df.height, dtype=pl.Datetime)
-            ),
-        }
+    return ~flag.fill_null(False) & (revenue.is_finite() & (revenue > 0)).fill_null(
+        False
     )
-    if spec.split_on_conversion and dates is not None:
-        # A touch belongs to a converting journey when a conversion follows it
-        covered = frame.select(
-            (
-                pl.col("date")
-                <= pl.col("date").filter(pl.col("flag")).max().over("user")
-            ).fill_null(False)
-        ).to_series()
-    else:
-        covered = frame.select(pl.col("flag").any().over("user")).to_series()
-    return with_revenue & ~covered, with_revenue & covered
 
 
 def parse_columns(df: pl.DataFrame, spec: InputSpec) -> ParsedColumns:
@@ -695,15 +666,14 @@ def _revenue_problems(
         parsed.flag.fill_null(False) & parsed.revenue.is_null(),
         f"Revenue '{spec.conversion_value_col}' has no value on converting",
     )
-    no_conversion, _ = revenue_row_masks(
-        df, spec, parsed.flag, parsed.revenue, parsed.dates
-    )
+    no_conversion = _revenue_without_conversion(parsed.flag, parsed.revenue)
     if no_conversion is not None:
         problems += _rows_problem(
             "revenue_without_conversion",
             no_conversion,
-            f"Revenue '{spec.conversion_value_col}' must sit in a journey that converts. "
-            "Revenue with no conversion on",
+            f"Revenue '{spec.conversion_value_col}' is above 0 on rows where conversion "
+            f"'{spec.has_conv_col}' is false: only conversion rows can have revenue. "
+            "Revenue with conversion false on",
         )
     return problems
 
