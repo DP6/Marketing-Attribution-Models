@@ -356,8 +356,10 @@ def test_positive_lookback_window_runs(multi_conversion_session_df, entry, hours
 
 
 def _outlier_session_df():
-    """30 journeys of 2 to 5 touches, plus 'big' (long before both conversions) and
-    'late' (40 touches after its conversion)."""
+    """Session data where a few journeys are outliers on n_steps."""
+    # 30 journeys of 2 to 5 touches, plus 'big' (40 touches before its first
+    # conversion, then 1 more and a second conversion) and 'late' (40 touches after
+    # its conversion)
     rows = []
     start = datetime.datetime(2026, 1, 1)
 
