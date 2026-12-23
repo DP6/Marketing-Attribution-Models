@@ -45,7 +45,7 @@ InputValidationError: The input data has problems that must be fixed before runn
 - User 'user_id' has no value on 2 row(s), for example rows 200, 201.
 - Date 'datetime' can't be read safely: 924 row(s) are not in the format 2026-01-05 10:00:00, for example '02/26/2026 16:00:00', '02/26/2026 21:00:00', '02/27/2026 02:00:00', '02/27/2026 07:00:00', '01/04/2026 07:00:00'. Dates with slashes are read day first, whatever the order in the file. Send ISO dates, such as 2026-01-05 10:00:00, or a datetime column, with times in a single time zone.
 - Rows with every column equal count as duplicates. Remove them, or send full timestamps if they are different touches. Repeated on 6 row(s), for example rows 5, 6, 60, 921, 922.
-- Revenue 'revenue' must sit in a journey that converts. Revenue with no conversion on 3 row(s), for example rows 0, 4, 35.
+- Revenue 'revenue' is above 0 on rows where conversion 'conversion' is false: only conversion rows can have revenue. Revenue with conversion false on 3 row(s), for example rows 0, 4, 35.
 ```
 
 The warning about `(null)` isn't shown yet, because the errors stop the run first.
@@ -81,7 +81,7 @@ Errors (MAM stops): 4
   [null_user] User 'user_id' has no value on 2 row(s), for example rows 200, 201.
   [ambiguous_dates] Date 'datetime' can't be read safely: 924 row(s) are not in the format 2026-01-05 10:00:00, for example '02/26/2026 16:00:00', '02/26/2026 21:00:00', '02/27/2026 02:00:00', '02/27/2026 07:00:00', '01/04/2026 07:00:00'. Dates with slashes are read day first, whatever the order in the file. Send ISO dates, such as 2026-01-05 10:00:00, or a datetime column, with times in a single time zone.
   [duplicate_rows] Rows with every column equal count as duplicates. Remove them, or send full timestamps if they are different touches. Repeated on 6 row(s), for example rows 5, 6, 60, 921, 922.
-  [revenue_without_conversion] Revenue 'revenue' must sit in a journey that converts. Revenue with no conversion on 3 row(s), for example rows 0, 4, 35.
+  [revenue_without_conversion] Revenue 'revenue' is above 0 on rows where conversion 'conversion' is false: only conversion rows can have revenue. Revenue with conversion false on 3 row(s), for example rows 0, 4, 35.
 Warnings (MAM runs): 1
   [reserved_channel_name] Invalid channel names '(null)': the Markov model uses these names internally and gives them no credit. Rename them.
 Data quality: 1

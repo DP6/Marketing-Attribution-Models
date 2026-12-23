@@ -6,6 +6,7 @@ import numpy as np
 import pandas as pd
 import polars as pl
 
+from .preprocessing import JOURNEY_CONVERSION, session_journeys
 from .validation import (
     InputSpec,
     ParsedColumns,
@@ -13,7 +14,6 @@ from .validation import (
     build_spec,
     flatten,
     parse_columns,
-    revenue_row_masks,
     split_path,
 )
 
@@ -276,17 +276,6 @@ def _revenue_findings(
                 zero,
             )
         )
-    _, on_touch = revenue_row_masks(df, spec, parsed.flag, parsed.revenue, parsed.dates)
-    touches = 0 if on_touch is None else int(on_touch.sum())
-    if touches:
-        findings.append(
-            Problem(
-                "revenue_on_touch_in_converting_journey",
-                f"{touches} non-converting row(s) have revenue inside a journey that converts. "
-                "MAM adds it to the revenue of that journey.",
-                touches,
-            )
-        )
     return findings
 
 
@@ -346,56 +335,46 @@ def _date_findings(
 def _journeys(
     df: pl.DataFrame, spec: InputSpec, parsed: ParsedColumns
 ) -> Optional[Tuple[pl.DataFrame, pl.Series]]:
-    """One row per journey with the ids MAM gives them, and each input row's journey."""
+    """One row per journey with the ids MAM gives them, and the journeys of each row."""
     # Columns: journey_id, weight, converted and the measures (n_steps, duration,
-    # revenue) when the data has them. The journey of each input row lets outliers
-    # be removed whole.
+    # revenue) when the data has them. The (row, journey_id) pairs let outliers be
+    # removed whole: in format 1 a row can sit in several journeys ("cumulative") or
+    # in none (dropped by truncation or outside every lookback window).
     if parsed.tokens is None or parsed.flag is None:
         return None
     flag = parsed.flag.fill_null(False)
     if spec.is_session:
         if spec.user_id_col not in df.columns or parsed.dates is None:
             return None
-        rows = pl.DataFrame(
-            {
-                "user": df.get_column(spec.user_id_col).cast(pl.String),
-                "date": parsed.dates,
-                "converted": flag,
-                "revenue": (
-                    parsed.revenue
-                    if parsed.revenue is not None
-                    else pl.Series([0.0] * df.height)
-                ),
-            }
-        ).with_row_index("row")
-        if spec.split_on_conversion:
-            rows = (
-                rows.sort("user", "date", maintain_order=True)
-                .with_columns(
-                    pl.concat_str(
-                        [
-                            pl.col("user"),
-                            pl.lit("_J"),
-                            pl.col("converted")
-                            .cast(pl.Int64)
-                            .shift(1)
-                            .fill_null(0)
-                            .cum_sum()
-                            .over("user")
-                            .cast(pl.String),
-                        ]
-                    ).alias("journey_id")
-                )
-                .sort("row")
+        rows = session_journeys(
+            pl.DataFrame(
+                {
+                    "user": df.get_column(spec.user_id_col).cast(pl.String),
+                    "date": parsed.dates,
+                    "converted": flag,
+                    "revenue": (
+                        parsed.revenue
+                        if parsed.revenue is not None
+                        else pl.Series([0.0] * df.height)
+                    ),
+                }
             )
-        else:
-            rows = rows.with_columns(pl.col("user").alias("journey_id"))
+            .with_row_index("row")
+            .lazy(),
+            user_col="user",
+            date_col="date",
+            conv_col="converted",
+            strategy=spec.journey_split_strategy,
+            lookback_window_hours=spec.lookback_window_hours,
+            truncate_post_conversion=spec.truncate_post_conversion,
+        ).collect()
+        conversion = pl.col(JOURNEY_CONVERSION)
         table = (
             rows.drop_nulls("journey_id")
             .group_by("journey_id")
             .agg(
                 pl.lit(1.0).alias("weight"),
-                pl.col("converted").any(),
+                conversion.any().alias("converted"),
                 pl.len().cast(pl.Float64).alias("n_steps"),
                 (
                     (
@@ -403,13 +382,13 @@ def _journeys(
                     ).dt.total_microseconds()
                     / 3.6e9
                 ).alias("duration"),
-                pl.col("revenue").sum(),
+                pl.when(conversion).then(pl.col("revenue")).otherwise(0.0).sum(),
             )
             .sort("journey_id")
         )
         if parsed.revenue is None:
             table = table.drop("revenue")
-        return table, rows.get_column("journey_id")
+        return table, rows.select("row", "journey_id")
 
     if spec.format_type == "journey":
         if spec.user_id_col not in df.columns:
@@ -437,7 +416,9 @@ def _journeys(
     )
     if revenue is not None:
         table = table.with_columns(revenue.alias("revenue"))
-    return table, ids
+    return table, pl.DataFrame(
+        {"row": pl.int_range(df.height, eager=True), "journey_id": ids}
+    )
 
 
 def _weighted_quantile(values: np.ndarray, weights: np.ndarray, q: float) -> float:
@@ -484,7 +465,7 @@ def _outliers(
     found = _journeys(df, spec, parsed)
     if found is None:
         return [], empty, None, []
-    table, row_ids = found
+    table, members = found
     weight = table.get_column("weight").fill_nan(None)
     valid = weight.is_not_null() & (weight > 0)
     weight = weight.fill_null(0.0)
@@ -577,7 +558,11 @@ def _outliers(
             "weight",
         )
     )
-    rows = row_ids.is_in(journeys.get_column("journey_id").to_list()).fill_null(False)
+    # A row goes when any journey it belongs to is an outlier
+    flagged = members.filter(
+        pl.col("journey_id").is_in(journeys.get_column("journey_id").implode())
+    ).get_column("row")
+    rows = pl.int_range(df.height, eager=True).is_in(flagged.implode())
     return cuts, journeys, rows, no_spread
 
 
@@ -627,6 +612,9 @@ def check_data_quality(
     conversion_value_colname: Optional[str] = None,
     outlier_method: str = "iqr",
     outlier_threshold: float = 3.0,
+    journey_split_strategy: Optional[str] = None,
+    lookback_window_hours: Optional[float] = None,
+    truncate_post_conversion: bool = True,
 ) -> DataQualityReport:
     """Reviews a dataset without running MAM and without changing the data."""
     # Takes the same arguments as MAM. Returns a report with a summary of the dataset,
@@ -666,6 +654,9 @@ def check_data_quality(
         path_separator=path_separator,
         conversion_value_colname=conversion_value_colname,
         columns=df.columns,
+        journey_split_strategy=journey_split_strategy,
+        lookback_window_hours=lookback_window_hours,
+        truncate_post_conversion=truncate_post_conversion,
     )
     parsed = parse_columns(df, spec)
     report = DataQualityReport(

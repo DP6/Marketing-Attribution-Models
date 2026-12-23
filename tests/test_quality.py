@@ -198,14 +198,23 @@ def test_zero_revenue_on_a_conversion_is_reported():
     assert report.errors == []
 
 
-def test_revenue_before_a_conversion_is_quality_not_error():
-    report = check_session(session_df(revenue=[10.0, 100.0, 0.0, 0.0, 50.0]))
-
-    finding = next(
-        p for p in report.quality if p.check == "revenue_on_touch_in_converting_journey"
+@pytest.mark.parametrize("strategy", [None, "none", "disjoint", "cumulative"])
+def test_revenue_on_a_non_converting_row_is_an_error(strategy):
+    # Row 0 is a touch before u1's conversion: revenue belongs on the converting row only
+    report = check_session(
+        session_df(revenue=[10.0, 100.0, 0.0, 0.0, 50.0]),
+        journey_split_strategy=strategy,
     )
-    assert finding.rows == 1
-    assert report.errors == []
+
+    error = next(p for p in report.errors if p.check == "revenue_without_conversion")
+    assert error.rows == 1
+    assert error.message.startswith(
+        "Revenue 'revenue' is above 0 on rows where conversion 'converted' is false: "
+        "only conversion rows can have revenue. Revenue with conversion false on 1 row(s)"
+    )
+    assert not any(
+        p.check == "revenue_on_touch_in_converting_journey" for p in report.quality
+    )
 
 
 def test_future_dates_are_reported():
