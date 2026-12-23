@@ -722,7 +722,7 @@ def generate_report(
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Nova MAM - One Page Executive Report</title>
+    <title>DP6 MAM - One Page Executive Report</title>
     <!-- Google Fonts -->
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -837,7 +837,7 @@ def generate_report(
                 </div>
                 <div>
                     <h1 class="text-xl font-bold font-display tracking-tight text-white flex items-center gap-2">
-                        Nova MAM <span class="text-xs bg-primary-500/20 text-primary-400 px-2 py-0.5 rounded-full border border-primary-500/30">Fase 5</span>
+                        DP6 MAM
                     </h1>
                     <p class="text-xs text-dark-400">Marketing Attribution & Customer Journey Analytics</p>
                 </div>
@@ -1183,7 +1183,7 @@ def generate_report(
 
     <!-- FOOTER -->
     <footer class="max-w-7xl mx-auto px-6 mt-16 pt-6 border-t border-dark-800/60 text-center text-xs text-dark-400">
-        <p>Nova MAM package © 2026 • Gerado de forma automatizada</p>
+        <p>DP6 MAM package © 2026 • Gerado de forma automatizada</p>
     </footer>
 
 </body>
